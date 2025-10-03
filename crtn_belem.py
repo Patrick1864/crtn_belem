@@ -1,7 +1,10 @@
 import streamlit as st
-import pandas as pd
+import sqlite3
 import os
 from datetime import datetime
+import pandas as pd
+from PIL import Image
+import plotly.express as px
 
 # ========================
 # CONFIGURAÇÃO DA PÁGINA
@@ -9,127 +12,192 @@ from datetime import datetime
 st.set_page_config(page_title="CRTN BELÉM", layout="centered")
 
 # ========================
-# ESTILO VISUAL PRETO E DOURADO COMPLETO
+# ESTILO VISUAL PRETO E DOURADO ROBUSTO E RESPONSIVO
 # ========================
 st.markdown("""
 <style>
-/* Fundo da página inteiro */
+/* FUNDO */
 body, .block-container {
     background-color: #000000 !important;
-    color: #d4af37 !important;
+    color: #FFD700 !important;
 }
 
-/* Cabeçalhos */
-h1, h2, h3, h4 {
-    color: #d4af37 !important;
+/* TÍTULOS E TEXTOS */
+h1, h2, h3, h4, label, span, p {
+    color: #FFD700 !important;
+    font-weight: bold !important;
     text-shadow: 1px 1px 2px #333333;
 }
 
-/* Texto normal */
-p, span, label, div, td, th {
-    color: #d4af37 !important;
-}
-
-/* Botões gerais */
+/* BOTÕES */
 div.stButton > button {
-    background-color: #d4af37 !important;  /* fundo dourado */
-    color: #000000 !important;            /* letras pretas */
-    font-weight: bold !important;         /* negrito */
-    font-size: 18px !important;           /* maior para destacar */
-    height: 45px !important;
-    width: 250px !important;
-    border-radius: 12px !important;
-    border: 2px solid #d4af37 !important;
-    transition: background 0.3s;
-    margin: 8px 0;
+    background: linear-gradient(180deg, #FFD700, #d4af37) !important;
+    color: #000000 !important;
+    font-weight: bold !important;
+    font-size: 20px !important;
+    padding: 14px 20px !important;
+    width: 100% !important;
+    border-radius: 15px !important;
+    border: none !important;
+    box-shadow: 0px 4px 10px rgba(255, 215, 0, 0.3);
+    transition: transform 0.2s, background 0.3s;
 }
 div.stButton > button:hover {
-    background-color: #f0c75e !important; /* dourado mais claro ao passar o mouse */
-    color: #000000 !important;
+    background: linear-gradient(180deg, #FFE066, #f0c75e) !important;
+    transform: scale(1.02);
 }
 
-/* Cards de informações */
-.card {
-    background-color: #1a1a1a;
-    border-radius: 15px;
-    padding: 15px;
-    margin-bottom: 10px;
-    box-shadow: 3px 3px 10px rgba(255, 215, 0, 0.2);
-    color: #d4af37 !important;
-}
-
-/* Inputs e selects */
+/* INPUTS */
 input, select, textarea {
-    border-radius: 10px;
-    padding: 5px;
-    background-color: #333333;
-    color: #d4af37 !important;
-    border: 1px solid #d4af37;
+    border-radius: 12px !important;
+    padding: 12px !important;
+    background-color: #1a1a1a !important;
+    color: #FFD700 !important;
+    font-size: 16px !important;
+    border: 2px solid #d4af37 !important;
+    width: 100% !important;
+}
+::placeholder {
+    color: #f0c75e !important;
+    font-style: italic;
 }
 
-/* Placeholder dos inputs */
-::placeholder {
-    color: #d4af37 !important;
+/* CARDS RESPONSIVOS */
+.card {
+    background: #111111;
+    border-radius: 18px;
+    padding: 18px;
+    margin-bottom: 15px;
+    box-shadow: 0px 6px 14px rgba(255, 215, 0, 0.25);
+    color: #FFD700;
+    font-size: 16px;
 }
 </style>
 """, unsafe_allow_html=True)
 
 # ========================
-# ADMINISTRADORES (professores)
-# ========================
-administradores = {
-    "Professor Hercules Pereira": "Pedro123*",
-    "Professor Fernando Quirino Bernardo": "Carol123*"
-}
-
-# ========================
 # BANCO DE DADOS
 # ========================
-if "alunos" not in st.session_state:
-    st.session_state.alunos = pd.DataFrame([
-        {"Nome": "João Silva", "Faixa": "Azul", "Graus": 2, "Presenças": 10, "Faltas": 2},
-        {"Nome": "Maria Souza", "Faixa": "Roxa", "Graus": 1, "Presenças": 8, "Faltas": 4},
-        {"Nome": "Carlos Lima", "Faixa": "Branca", "Graus": 3, "Presenças": 12, "Faltas": 0},
-        {"Nome": "Lucas Infantil", "Faixa": "Cinza/Laranja", "Graus": 1, "Presenças": 5, "Faltas": 1},
-    ])
+DB_FILE = "crtn_belem.db"
 
-if "historico" not in st.session_state:
-    st.session_state.historico = pd.DataFrame(columns=["Aluno", "Tipo", "Data"])
+def init_db():
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("""CREATE TABLE IF NOT EXISTS usuarios (
+                    Usuario TEXT PRIMARY KEY,
+                    Senha TEXT NOT NULL,
+                    Tipo TEXT NOT NULL,
+                    RA INTEGER)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS alunos (
+                    RA INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Nome TEXT,
+                    Faixa TEXT,
+                    Graus INTEGER,
+                    Presencas INTEGER DEFAULT 0,
+                    Faltas INTEGER DEFAULT 0,
+                    Foto TEXT)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS historico (
+                    ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                    RA INTEGER,
+                    DataHora TEXT,
+                    Tipo TEXT,
+                    Validado INTEGER DEFAULT 0,
+                    ValidadoPor TEXT,
+                    FOREIGN KEY (RA) REFERENCES alunos (RA))""")
+    # cadastra logins de professores
+    professores = [
+        ("professor", "1234", "professor", None),
+        ("Hercules Pereira", "Pedro123*", "professor", None),
+        ("Fernando Quirino Bernardo", "Carol123*", "professor", None),
+    ]
+    for usuario, senha, tipo, ra in professores:
+        c.execute("SELECT * FROM usuarios WHERE Usuario=?", (usuario,))
+        if not c.fetchone():
+            c.execute("INSERT INTO usuarios (Usuario, Senha, Tipo, RA) VALUES (?, ?, ?, ?)", (usuario, senha, tipo, ra))
+    conn.commit()
+    conn.close()
 
-# ========================
-# SESSÃO
-# ========================
-if "logado" not in st.session_state:
-    st.session_state.logado = False
-    st.session_state.usuario = ""
-if "aluno_logado" not in st.session_state:
-    st.session_state.aluno_logado = None
+def add_usuario(usuario, senha, tipo, ra=None):
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("INSERT INTO usuarios (Usuario, Senha, Tipo, RA) VALUES (?, ?, ?, ?)", (usuario, senha, tipo, ra))
+    conn.commit()
+    conn.close()
 
-# ========================
-# FUNÇÃO DE FAIXA VISUAL COM BARRAS
-# ========================
-def faixa_visual(faixa, graus):
-    cor = {
-        "Branca": "white",
-        "Cinza": "lightgrey",
-        "Cinza/Laranja": "orange",
-        "Cinza/Amarela": "yellow",
-        "Laranja": "orange",
-        "Amarela": "yellow",
-        "Verde": "green",
-        "Azul": "blue",
-        "Roxa": "purple",
-        "Marrom": "brown",
-        "Preta": "black"
-    }.get(faixa, "grey")
-    cor_texto = "black" if cor in ["white", "yellow", "lightgrey"] else "white"
-    barras = ""
-    for i in range(4):
-        if i < graus:
-            barras += f"<div style='display:inline-block; width:20px; height:10px; margin:1px; background:{cor_texto}; border-radius:3px;'></div>"
-        else:
-            barras += f"<div style='display:inline-block; width:20px; height:10px; margin:1px; background:lightgrey; border-radius:3px;'></div>"
-    return f"<div style='background:{cor}; color:{cor_texto}; padding:10px; border-radius:10px; text-align:center; font-weight:bold;'>{faixa}<br>{barras}</div>"
+def add_aluno(nome, faixa, graus, foto=None):
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("INSERT INTO alunos (Nome, Faixa, Graus, Foto) VALUES (?, ?, ?, ?)", (nome, faixa, graus, foto))
+    ra = c.lastrowid
+    conn.commit()
+    conn.close()
+    return ra
+
+def registrar_evento(ra, tipo, validado=0, professor=None):
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    datahora = datetime.now().strftime("%d/%m/%Y %H:%M")
+    c.execute("INSERT INTO historico (RA, DataHora, Tipo, Validado, ValidadoPor) VALUES (?, ?, ?, ?, ?)", (ra, datahora, tipo, validado, professor))
+    if validado == 1:
+        if tipo == "Presença":
+            c.execute("UPDATE alunos SET Presencas = Presencas + 1 WHERE RA=?", (ra,))
+        elif tipo == "Falta":
+            c.execute("UPDATE alunos SET Faltas = Faltas + 1 WHERE RA=?", (ra,))
+    conn.commit()
+    conn.close()
+
+def validar_evento(id_evento, professor):
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT RA, Tipo FROM historico WHERE ID=?", (id_evento,))
+    row = c.fetchone()
+    if row:
+        ra, tipo = row
+        c.execute("UPDATE historico SET Validado=1, ValidadoPor=? WHERE ID=?", (professor, id_evento))
+        if tipo == "Presença":
+            c.execute("UPDATE alunos SET Presencas = Presencas + 1 WHERE RA=?", (ra,))
+        elif tipo == "Falta":
+            c.execute("UPDATE alunos SET Faltas = Faltas + 1 WHERE RA=?", (ra,))
+    conn.commit()
+    conn.close()
+
+def carregar_alunos():
+    conn = sqlite3.connect(DB_FILE)
+    df = pd.read_sql_query("SELECT * FROM alunos", conn)
+    conn.close()
+    return df
+
+def carregar_historico(ra):
+    conn = sqlite3.connect(DB_FILE)
+    df = pd.read_sql_query("SELECT ID, DataHora, Tipo, Validado, ValidadoPor FROM historico WHERE RA=? ORDER BY DataHora DESC", conn, params=(ra,))
+    conn.close()
+    return df
+
+def carregar_todos_eventos():
+    conn = sqlite3.connect(DB_FILE)
+    df = pd.read_sql_query("SELECT * FROM historico ORDER BY DataHora DESC", conn)
+    conn.close()
+    return df
+
+def validar_login(usuario, senha):
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT Usuario, Tipo, RA FROM usuarios WHERE Usuario=? AND Senha=?", (usuario, senha))
+    result = c.fetchone()
+    conn.close()
+    return result
+
+def excluir_aluno(ra):
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("DELETE FROM usuarios WHERE RA=?", (ra,))
+    c.execute("DELETE FROM alunos WHERE RA=?", (ra,))
+    c.execute("DELETE FROM historico WHERE RA=?", (ra,))
+    conn.commit()
+    conn.close()
+
+# inicializa banco
+init_db()
 
 # ========================
 # CABEÇALHO
@@ -139,185 +207,139 @@ with col1:
     try:
         st.image(os.path.join(os.getcwd(), "logo_crtn.jpeg"), width=100)
     except:
-        st.markdown("<h2 style='color:#d4af37;'>CRTN</h2>", unsafe_allow_html=True)
+        st.markdown("<h2 style='color:#FFD700;'>CRTN</h2>", unsafe_allow_html=True)
 with col2:
     st.markdown("""
-        <div style='padding:15px; background:#000000; color:#d4af37; font-size:26px; font-weight:bold; 
-                    border-radius:10px; text-align:center; box-shadow:3px 3px 10px rgba(255, 215, 0, 0.2);'>
+        <div style='padding:15px; background:#000000; color:#FFD700; font-size:26px; font-weight:bold; 
+                    border-radius:10px; text-align:center; box-shadow:0px 4px 12px rgba(255, 215, 0, 0.3);'>
             CRTN BELÉM - SISTEMA DE PRESENÇA
         </div>
     """, unsafe_allow_html=True)
 st.write("")
 
 # ========================
-# PERFIL DE ACESSO
+# LOGIN / CADASTRO
 # ========================
+if "usuario" not in st.session_state:
+    st.session_state.usuario = None
+    st.session_state.tipo = None
+    st.session_state.ra = None
+
 perfil = st.sidebar.radio("Quem está acessando?", ["Aluno", "Professor"])
 
-# ========================
-# FUNÇÃO REGISTRAR HISTÓRICO
-# ========================
-def registrar_historico(aluno, tipo):
-    hoje = datetime.now().strftime("%d/%m/%Y")
-    st.session_state.historico = pd.concat([
-        st.session_state.historico,
-        pd.DataFrame([{"Aluno": aluno, "Tipo": tipo, "Data": hoje}])
-    ], ignore_index=True)
-
-# ========================
-# LOGIN PROFESSOR
-# ========================
-if perfil == "Professor":
-    if not st.session_state.logado:
-        st.subheader("🔐 Login do Professor")
-        usuario = st.text_input("Usuário (nome completo)")
+if st.session_state.usuario is None:
+    if perfil == "Aluno":
+        acao = st.radio("Você já possui login?", ["Login", "Criar Conta"])
+        if acao == "Login":
+            usuario = st.text_input("Usuário")
+            senha = st.text_input("Senha", type="password")
+            if st.button("Entrar"):
+                result = validar_login(usuario, senha)
+                if result and result[1] == "aluno":
+                    st.session_state.usuario, st.session_state.tipo, st.session_state.ra = result
+                    st.success(f"Bem-vindo {usuario}!")
+                else:
+                    st.error("Login inválido ou não é aluno.")
+        else:
+            st.subheader("🥋 Criar Conta de Aluno")
+            usuario = st.text_input("Usuário (login)")
+            senha = st.text_input("Senha", type="password")
+            nome = st.text_input("Nome completo")
+            faixa = st.selectbox("Faixa", ["Branca", "Cinza", "Cinza/Laranja", "Cinza/Amarela",
+                                           "Laranja", "Amarela", "Verde", "Azul", "Roxa", "Marrom", "Preta"])
+            graus = st.slider("Grau", 0, 4, 0)
+            foto_file = st.file_uploader("Foto do aluno", type=["jpg","jpeg","png"])
+            if st.button("Cadastrar"):
+                if usuario.strip()=="" or senha.strip()=="" or nome.strip()=="":
+                    st.error("Preencha todos os campos.")
+                else:
+                    foto_path = None
+                    if foto_file:
+                        foto_path = os.path.join("fotos", f"{usuario}.jpg")
+                        os.makedirs("fotos", exist_ok=True)
+                        Image.open(foto_file).save(foto_path)
+                    ra = add_aluno(nome, faixa, graus, foto_path)
+                    add_usuario(usuario, senha, "aluno", ra)
+                    st.success("Conta criada com sucesso! Faça login.")
+    else:
+        st.subheader("🥋 Login do Professor")
+        usuario = st.text_input("Usuário")
         senha = st.text_input("Senha", type="password")
         if st.button("Entrar"):
-            if usuario in administradores and administradores[usuario] == senha:
-                st.session_state.logado = True
-                st.session_state.usuario = usuario
+            result = validar_login(usuario, senha)
+            if result and result[1] == "professor":
+                st.session_state.usuario, st.session_state.tipo, st.session_state.ra = result
                 st.success(f"Bem-vindo {usuario}!")
             else:
-                st.error("Usuário ou senha incorretos.")
-        st.stop()
+                st.error("Login inválido ou não é professor.")
+    st.stop()
 
 # ========================
-# LOGIN / CADASTRO ALUNO
+# ÁREA DO ALUNO
 # ========================
-if perfil == "Aluno":
-    st.subheader("🎓 Acesso do Aluno")
-
-    if st.session_state.aluno_logado is None:
-        acao_aluno = st.radio("Você já está cadastrado?", ["Sim, quero logar", "Não, quero me cadastrar"])
-        
-        if acao_aluno == "Sim, quero logar":
-            aluno_nome = st.selectbox("Selecione seu nome:", st.session_state.alunos["Nome"], key="login_aluno")
-            if st.button("Entrar"):
-                st.session_state.aluno_logado = aluno_nome
-        
-        else:  # Cadastro
-            st.markdown("📝 **Cadastro de Aluno**")
-            nome = st.text_input("Nome completo", key="cadastro_nome")
-            faixa = st.selectbox("Faixa atual", [
-                "Branca", "Cinza", "Cinza/Laranja", "Cinza/Amarela",
-                "Laranja", "Amarela", "Verde", "Azul", "Roxa", "Marrom", "Preta"
-            ], key="cadastro_faixa")
-            grau = st.slider("Grau da faixa", 0, 4, 0, key="cadastro_grau")
-            if st.button("Cadastrar"):
-                if nome.strip() == "":
-                    st.error("Digite um nome válido.")
-                else:
-                    st.session_state.alunos = pd.concat([
-                        st.session_state.alunos,
-                        pd.DataFrame([{
-                            "Nome": nome,
-                            "Faixa": faixa,
-                            "Graus": grau,
-                            "Presenças": 0,
-                            "Faltas": 0
-                        }])
-                    ], ignore_index=True)
-                    st.session_state.aluno_logado = nome
+if st.session_state.tipo == "aluno":
+    st.subheader(f"📌 Área do Aluno - {st.session_state.usuario}")
+    if st.button("Solicitar Presença"):
+        registrar_evento(st.session_state.ra, "Presença", validado=0)
+        st.success("Sua presença foi registrada e aguarda validação do professor.")
+    df = carregar_alunos()
+    dados = df[df["RA"] == st.session_state.ra].iloc[0]
+    foto = dados["Foto"]
+    if foto and os.path.exists(foto):
+        st.image(foto, width=150)
+    presencas, faltas = dados["Presencas"], dados["Faltas"]
+    total = presencas+faltas
+    pct = round(presencas/total*100,1) if total>0 else 0
+    st.markdown(f"<div class='card'>🎖️ <b>Faixa:</b> {dados['Faixa']} | <b>Graus:</b> {dados['Graus']}<br>✅ Presenças: {presencas} | ❌ Faltas: {faltas}<br>📊 Aproveitamento: {pct}%</div>", unsafe_allow_html=True)
+    st.markdown("### 📅 Histórico")
+    hist = carregar_historico(st.session_state.ra)
+    filtro = st.selectbox("Filtrar por tipo", ["Todos","Presença","Falta","Competição","Seminário","Graduação"])
+    if filtro!="Todos":
+        hist = hist[hist["Tipo"]==filtro]
+    st.dataframe(hist)
 
 # ========================
-# ALUNO LOGADO
+# ÁREA DO PROFESSOR
 # ========================
-if perfil == "Aluno" and st.session_state.aluno_logado:
-    aluno = st.session_state.aluno_logado
-    st.subheader(f"📌 Marcar Presença - {aluno}")
+if st.session_state.tipo == "professor":
+    st.subheader("🛡️ Painel do Professor")
+    df = carregar_alunos()
 
-    if st.button("Marcar presença"):
-        idx = st.session_state.alunos[st.session_state.alunos["Nome"] == aluno].index[0]
-        st.session_state.alunos.loc[idx, "Presenças"] += 1
-        registrar_historico(aluno, "Presença")
-        st.success(f"Presença registrada para {aluno}!")
+    # mostrar cards de alunos
+    for _, row in df.iterrows():
+        col1, col2 = st.columns([1,3])
+        with col1:
+            if row["Foto"] and os.path.exists(row["Foto"]):
+                st.image(row["Foto"], width=100)
+        with col2:
+            st.markdown(f"<div class='card'><b>{row['Nome']}</b><br>Faixa: {row['Faixa']} | Graus: {row['Graus']}<br>Presenças: {row['Presencas']} | Faltas: {row['Faltas']}</div>", unsafe_allow_html=True)
 
-    st.subheader("📊 Meu histórico")
-    dados = st.session_state.alunos[st.session_state.alunos["Nome"] == aluno].iloc[0]
-    presencas = dados["Presenças"]
-    faltas = dados["Faltas"]
-    total = presencas + faltas
-    pct = round(presencas / total * 100, 1) if total > 0 else 0
+    st.markdown("### ✅ Validação de Presenças")
+    eventos = carregar_todos_eventos()
+    pendentes = eventos[eventos["Validado"]==0]
+    if not pendentes.empty:
+        if st.button("Validar todos"):
+            for id_evento in pendentes["ID"]:
+                validar_evento(id_evento, st.session_state.usuario)
+            st.success("Todos validados!")
+        for _, ev in pendentes.iterrows():
+            ra = ev["RA"]
+            aluno_nome = df[df["RA"]==ra]["Nome"].values[0]
+            if st.button(f"Validar {ev['Tipo']} - {aluno_nome} ({ev['DataHora']})", key=ev["ID"]):
+                validar_evento(ev["ID"], st.session_state.usuario)
+                st.success(f"{ev['Tipo']} de {aluno_nome} validada!")
 
-    st.markdown(f"""
-    <div class="card">
-    - <b>Faixa:</b> {dados["Faixa"]}<br>
-    - <b>Graus:</b> {dados["Graus"]}<br>
-    - <b>Presenças:</b> {presencas}<br>
-    - <b>Faltas:</b> {faltas}<br>
-    - <b>Aproveitamento:</b> {pct}%
-    </div>
-    """, unsafe_allow_html=True)
-    st.markdown(faixa_visual(dados["Faixa"], dados["Graus"]), unsafe_allow_html=True)
+    st.markdown("### ❌ Excluir Aluno")
+    nomes = df["Nome"].tolist()
+    escolha = st.selectbox("Selecione um aluno", [""]+nomes)
+    if escolha:
+        ra = df[df["Nome"]==escolha]["RA"].values[0]
+        if st.button(f"Excluir {escolha}"):
+            excluir_aluno(ra)
+            st.warning(f"Aluno {escolha} excluído.")
 
-# ========================
-# PAINEL PROFESSOR LOGADO
-# ========================
-if perfil == "Professor" and st.session_state.logado:
-    st.subheader(f"🛡️ Painel do Professor - {st.session_state.usuario}")
-
-    # --------- MARCAR PRESENÇA / FALTA MÚLTIPLOS ALUNOS ---------
-    st.markdown("### 🟢 Registrar Presença/Falta")
-    alunos_selecionados = st.multiselect(
-        "Selecione os alunos para presença/falta:", 
-        st.session_state.alunos["Nome"], key="multiselect_presenca"
-    )
-    acao_presenca = st.radio("O que deseja registrar?", ["Presença", "Falta"], key="radio_presenca")
-    if st.button("Registrar Presença/Falta para Selecionados"):
-        if alunos_selecionados:
-            for aluno in alunos_selecionados:
-                idx = st.session_state.alunos[st.session_state.alunos["Nome"] == aluno].index[0]
-                if acao_presenca == "Presença":
-                    st.session_state.alunos.loc[idx, "Presenças"] += 1
-                    registrar_historico(aluno, "Presença")
-                else:
-                    st.session_state.alunos.loc[idx, "Faltas"] += 1
-                    registrar_historico(aluno, "Falta")
-            st.success(f"{acao_presenca}(s) registrado(s) para: {', '.join(alunos_selecionados)}")
-        else:
-            st.warning("Selecione pelo menos um aluno.")
-
-    # --------- ALTERAR GRADUAÇÃO / GRAU MÚLTIPLOS ALUNOS ---------
-    st.markdown("### 🎖 Alterar Graduação/Grau para Múltiplos Alunos")
-    alunos_alterar = st.multiselect(
-        "Selecione os alunos para alterar graduação:", 
-        st.session_state.alunos["Nome"], key="multiselect_grau"
-    )
-    nova_faixa = st.selectbox("Nova faixa:", [
-        "Branca", "Cinza", "Cinza/Laranja", "Cinza/Amarela",
-        "Laranja", "Amarela", "Verde", "Azul", "Roxa", "Marrom", "Preta"
-    ], key="select_faixa")
-    novo_grau = st.slider("Novo grau:", 0, 4, 0, key="slider_grau")
-    if st.button("Atualizar Graduação de Todos Selecionados"):
-        if alunos_alterar:
-            for aluno in alunos_alterar:
-                idx = st.session_state.alunos[st.session_state.alunos["Nome"] == aluno].index[0]
-                st.session_state.alunos.loc[idx, "Faixa"] = nova_faixa
-                st.session_state.alunos.loc[idx, "Graus"] = novo_grau
-            st.success(f"Graduação atualizada para {', '.join(alunos_alterar)}: {nova_faixa} com {novo_grau} grau(s)")
-        else:
-            st.warning("Selecione pelo menos um aluno para atualizar.")
-
-    # --------- EXCLUIR ALUNOS (MÚLTIPLOS) ---------
-    with st.expander("❌ Excluir Alunos da Base", expanded=False):
-        alunos_excluir = st.multiselect(
-            "Selecione os alunos que deseja excluir:", 
-            st.session_state.alunos["Nome"], key="multiselect_excluir"
-        )
-        if st.button("Excluir Alunos Selecionados"):
-            if alunos_excluir:
-                for aluno in alunos_excluir:
-                    st.session_state.alunos = st.session_state.alunos[st.session_state.alunos["Nome"] != aluno].reset_index(drop=True)
-                    st.session_state.historico = st.session_state.historico[st.session_state.historico["Aluno"] != aluno].reset_index(drop=True)
-                st.success(f"Alunos excluídos com sucesso: {', '.join(alunos_excluir)}")
-            else:
-                st.warning("Selecione pelo menos um aluno para excluir.")
-
-    # --------- HISTÓRICO COMPLETO POR ALUNO ---------
-    st.markdown("### 📅 Histórico Completo de um Aluno")
-    aluno_historico = st.selectbox("Selecione o aluno para ver histórico:", st.session_state.alunos["Nome"], key="select_historico")
-    historico_aluno = st.session_state.historico[st.session_state.historico["Aluno"] == aluno_historico]
-    if not historico_aluno.empty:
-        st.dataframe(historico_aluno[["Data", "Tipo"]].sort_values(by="Data", ascending=False))
-    else:
-        st.info("Nenhuma presença ou falta registrada ainda.")
+    st.markdown("### 📊 Estatísticas")
+    if not df.empty:
+        ranking = df.sort_values("Presencas", ascending=False)
+        fig = px.bar(ranking, x="Nome", y="Presencas", title="Ranking de Presença")
+        st.plotly_chart(fig)
